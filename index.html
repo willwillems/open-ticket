@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open Ticket</title>
+<meta name="description" content="A spec for a file-based ticket system. A place for your own implementation to kick off.">
+<meta name="theme-color" content="#0e1015">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'><circle cx='7' cy='7' r='6.25' fill='none' stroke='%23e0af68' stroke-width='1.5'/><path d='M7 3.5a3.5 3.5 0 0 1 0 7z' fill='%23e0af68'/></svg>">
+<link rel="preload" href="recursive.woff2" as="font" type="font/woff2" crossorigin>
+
+<style>
+  @font-face {
+    font-family: Recursive;
+    src: url(recursive.woff2) format('woff2');
+    font-weight: 300 1000;
+  }
+
+  /* Lowkey Code Dark, by meghna-cse */
+  :root {
+    color-scheme: dark;
+    --bg: #0e1015;
+    --block: #161b23;
+    --row: #232b37;
+    --bright: #d4d7dd;
+    --fg: #c0c5ce;
+    --dim: #868d9b;
+    --string: #d6a96b;
+    --number: #e08a5c;
+    --link: #7dcfff;
+    --accent: #7aa2f7;
+    --fixed: #bb9af7;
+    --yellow: #e0af68;
+    --green: #73d18c;
+    --gutter: 2.25rem;
+    --edge: 1rem;
+    --rail: 1.03125rem;
+    interpolate-size: allow-keywords;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0 }
+
+  body {
+    max-width: 47rem;
+    margin: auto;
+    padding: clamp(3rem, 10vh, 7rem) 2.5rem 20vh;
+    background: var(--bg);
+    color: var(--dim);
+    font: 1rem/1.75 Recursive, system-ui, sans-serif;
+    font-variation-settings: 'MONO' 1;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  header {
+    max-width: 38rem;
+    margin-bottom: 3.5rem;
+    color: var(--fg);
+    font-variation-settings: 'MONO' 0;
+    line-height: 1.65;
+    text-wrap: pretty;
+
+    svg { display: block; width: 1.25rem; margin-bottom: 1rem; color: var(--yellow) }
+    h1, p { display: inline; font-size: inherit }
+    h1 { color: var(--bright); font-weight: 700 }
+  }
+
+  b { font-weight: inherit; color: var(--string); &.n { color: var(--number) } &.u { color: var(--link) } }
+  small { font-size: .8125rem; line-height: 1.75rem; color: var(--dim); user-select: none }
+  em { margin-right: .75rem; font-style: normal; color: var(--accent); &.fixed { color: var(--fixed) } }
+
+  /* Every row on the page is a line of the file, with its type at the end. */
+  main > * { margin-inline: calc(-1 * var(--gutter)) calc(-1 * var(--edge)) }
+
+  .line {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: 2rem;
+    padding-inline: var(--gutter) var(--edge);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    b { opacity: .8 }
+  }
+
+  .required { color: var(--bright); font-weight: 650; b { opacity: 1 } small { font-weight: 400 } }
+  .gap { margin-top: 1.75rem }
+
+  summary {
+    list-style: none;
+    cursor: pointer;
+    &::-webkit-details-marker { display: none }
+
+    /* A plus that folds into a minus. */
+    &::before, &::after {
+      content: '';
+      position: absolute;
+      left: .75rem;
+      top: calc(.875em - .75px);
+      width: .5625rem;
+      height: 1.5px;
+      background: var(--dim);
+      opacity: .7;
+      transition: rotate .25s;
+    }
+    &::after { rotate: 90deg }
+
+    &:hover { background: var(--block) }
+    &:hover::before, &:hover::after, [open] > &::before, [open] > &::after { background: var(--accent); opacity: 1 }
+    [open] > &::after { rotate: 0deg }
+  }
+
+  /* An open line continues the file, along a thin guide. */
+  details {
+    scroll-margin-top: 20vh;
+
+    &[open] .line b { opacity: 1 }
+    > div { position: relative; padding-bottom: 1.25rem; scroll-margin-top: 20vh }
+    > div::before {
+      content: '';
+      position: absolute;
+      inset: .25rem auto 1.5rem calc(var(--rail) - .5px);
+      width: 1px;
+      background: var(--row);
+    }
+  }
+
+  details::details-content {
+    height: 0;
+    opacity: 0;
+    overflow: clip;
+    transition: height .25s cubic-bezier(.2, .8, .2, 1), opacity .25s, content-visibility .25s allow-discrete;
+  }
+  details[open]::details-content { height: auto; opacity: 1 }
+
+  /* What explains the file is not monospace. */
+  i, .note { font-style: normal; font-weight: 400; font-variation-settings: 'MONO' 0 }
+  i { margin-left: 1ch }
+  .note { padding-inline: var(--gutter) var(--edge); color: var(--fg) }
+
+  /* Click one to set it. The radio button is the icon. */
+  .pick {
+    padding-left: var(--gutter);
+
+    label {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      width: fit-content;
+      cursor: pointer;
+      &:hover { color: var(--bright) }
+      &:has(:checked) { color: var(--string) }
+    }
+
+    input {
+      appearance: none;
+      position: relative;
+      width: .875rem;
+      height: .875rem;
+      font: inherit;
+      outline-offset: 2px;
+      cursor: inherit;
+      &::after { position: absolute; inset: 0 }
+    }
+  }
+
+  .progress input {
+    border: 1.5px solid var(--tone, var(--dim));
+    border-radius: 50%;
+
+    &::after {
+      content: '';
+      inset: 2px;
+      border-radius: 50%;
+      background: conic-gradient(var(--tone, var(--dim)) var(--done, 0%), transparent 0);
+    }
+  }
+
+  .bars input {
+    --bar: linear-gradient(var(--fg) 0 0);
+    --off: linear-gradient(#3b3f46 0 0);
+    background:
+      var(--bar) 0 100% / 3px 40%,
+      var(--two, var(--bar)) 50% 100% / 3px 70%,
+      var(--three, var(--bar)) 100% 100% / 3px 100%;
+    background-repeat: no-repeat;
+
+    &[value=medium], &[value=low] { --three: var(--off) }
+    &[value=low] { --two: var(--off) }
+    &[value=urgent] {
+      border-radius: 3px;
+      background: var(--number);
+      &::after { content: '!'; color: var(--bg); font-size: .75rem; font-weight: 900; line-height: .875rem; text-align: center }
+    }
+  }
+
+  footer { display: flex; gap: 1.5rem; margin-top: 3.5rem; font-size: .8125rem }
+  a { color: inherit; text-underline-offset: .2em; &:hover { color: var(--accent) } }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+  ::selection { background: #2a2f3a }
+
+  @media (width < 40rem) {
+    :root { --gutter: 1.75rem; --edge: .75rem; --rail: .78125rem }
+    body { padding: 3rem 1.25rem 6rem 2.25rem; font-size: .9375rem }
+    .line { column-gap: 1rem }
+    .line b { display: inline-block }
+    i { display: block; margin-left: 0 }
+    summary::before, summary::after { left: .5rem }
+    em { margin-right: .5rem }
+  }
+
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::details-content { transition: none !important } }
+</style>
+
+<header>
+  <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="currentColor"/></svg>
+  <h1>Open Ticket</h1>
+  <p>is a spec for a file-based ticket system. It dictates nothing but the default standard fields. Implement your own CLI or SDK. Extend the spec with your own fields; this is just meant as a good place for your own implementation to kick off.</p>
+</header>
+
+<main>
+  <div class="line required"><span>write-docs.md</span> <small><em class="fixed">immutable</em>id</small></div>
+
+  <div class="line gap">---</div>
+
+  <details>
+    <summary class="line required"><span>status: <b>started</b></span> <small><em>required</em>enum</small></summary>
+    <div id="status">
+      <p class="note">Open Ticket provides a predefined set of common statuses.</p>
+      <div class="pick progress" role="radiogroup" aria-label="status">
+        <label><input type="radio" name="status" value="triage" style="--tone: var(--number)" autocomplete="off">triage</label>
+        <label><input type="radio" name="status" value="backlog" style="border-style: dashed" autocomplete="off">backlog</label>
+        <label><input type="radio" name="status" value="todo" style="--tone: var(--fg)" autocomplete="off">todo</label>
+        <label><input type="radio" name="status" value="started" style="--tone: var(--yellow); --done: 50%" autocomplete="off" checked>started</label>
+        <label><input type="radio" name="status" value="completed" style="--tone: var(--green); --done: 100%" autocomplete="off">completed</label>
+        <label><input type="radio" name="status" value="canceled" style="--done: 100%" autocomplete="off">canceled</label>
+        <label><input type="radio" name="status" value="duplicate" style="--done: 100%" autocomplete="off">duplicate</label>
+      </div>
+    </div>
+  </details>
+
+  <details>
+    <summary class="line"><span>priority: <b>high</b></span> <small>enum</small></summary>
+    <div id="priority">
+      <div class="pick bars" role="radiogroup" aria-label="priority">
+        <label><input type="radio" name="priority" value="urgent" autocomplete="off">urgent</label>
+        <label><input type="radio" name="priority" value="high" autocomplete="off" checked>high</label>
+        <label><input type="radio" name="priority" value="medium" autocomplete="off">medium</label>
+        <label><input type="radio" name="priority" value="low" autocomplete="off">low</label>
+      </div>
+    </div>
+  </details>
+
+  <details>
+    <summary class="line"><span>labels: <b>[docs, area/api]</b></span> <small>string[]</small></summary>
+    <div id="labels">
+      <p class="note">Optionally use a slash to group them.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary class="line"><span>estimate: <b>3</b></span> <small>string</small></summary>
+    <div id="estimate">
+      <p class="note">Any scale works, such as Fibonacci, exponential, linear or T-shirt sizes.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary class="line"><span>assignee: <b>will</b></span> <small>person</small></summary>
+    <div id="assignee">
+      <div class="line"><span>delegate: <b>claude</b><i>Agent doing the work</i></span> <small>person</small></div>
+      <div class="line"><span>creator: <b>ana</b></span> <small>person</small></div>
+      <div class="line"><span>subscribers: <b>[tom, eva]</b></span> <small>person[]</small></div>
+    </div>
+  </details>
+
+  <details>
+    <summary class="line"><span>project: <b>launch</b></span> <small>string</small></summary>
+    <div id="project">
+      <div class="line"><span>milestone: <b>Beta</b></span> <small>string</small></div>
+      <div class="line"><span>releases: <b>[web/1.0]</b></span> <small>string[]</small></div>
+      <div class="line"><span>team: <b>docs</b></span> <small>string</small></div>
+    </div>
+  </details>
+
+  <div class="line"><span>cycle: <b class="n">12</b></span> <small>integer</small></div>
+
+  <div class="line"><span>due: <b class="n">2027-01-15</b></span> <small>date</small></div>
+
+  <details>
+    <summary class="line"><span>parent: <b>ship-v1</b></span> <small>ticket</small></summary>
+    <div id="parent">
+      <p class="note">New sub-tickets copy its team, priority and project.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary class="line"><span>blocked_by: <b>[freeze-api]</b></span> <small>ticket[]</small></summary>
+    <div id="blocked_by">
+      <div class="line"><span>related: <b>[style-guide]</b></span> <small>ticket[]</small></div>
+      <div class="line"><span>duplicate_of: <b>update-docs</b><i>Closes this one</i></span> <small>ticket</small></div>
+    </div>
+  </details>
+
+  <details>
+    <summary class="line"><span>links: <b class="u">[https://acme.dev/pr/318]</b></span> <small>url[]</small></summary>
+    <div id="links">
+      <div class="line"><span>source: <b class="u">https://acme.dev/chat/92</b></span> <small>url</small></div>
+      <div class="line"><span>template: <b>docs</b></span> <small>string</small></div>
+    </div>
+  </details>
+
+  <details>
+    <summary class="line required"><span>created: <b class="n">2026-12-30T10:15:00Z</b></span> <small><em>required</em>datetime</small></summary>
+    <div id="created">
+      <p class="note">Added as they happen.</p>
+      <div class="line"><span>triaged</span> <small>datetime</small></div>
+      <div class="line"><span>started</span> <small>datetime</small></div>
+      <div class="line"><span>completed</span> <small>datetime</small></div>
+      <div class="line"><span>canceled</span> <small>datetime</small></div>
+      <div class="line"><span>archived</span> <small>datetime</small></div>
+      <div class="line"><span>deleted</span> <small>datetime</small></div>
+    </div>
+  </details>
+
+  <div class="line">---</div>
+
+  <div class="line required gap"><span># Write docs</span> <small><em>required</em>title</small></div>
+
+  <div class="line gap"><span>Explain every field, with one example each. Wait for <b class="u">[[freeze-api]]</b>.</span> <small>markdown</small></div>
+</main>
+
+<footer><a href="SPEC.md">SPEC.md</a> <a href="write-docs.md">write-docs.md</a></footer>
+
+<script>
+  for (const line of document.querySelectorAll('details'))
+    line.querySelector('summary').onclick = () =>
+      history.replaceState(null, '', line.open ? location.pathname : '#' + line.lastElementChild.id)
+
+  document.querySelector('main').onchange = ({ target }) =>
+    target.closest('details').querySelector('summary b').textContent = target.value
+
+  const reveal = () => {
+    const line = document.getElementById(location.hash.slice(1))?.closest('details')
+    if (!line) return
+    line.open = true
+    line.scrollIntoView()
+  }
+  onhashchange = reveal
+  reveal()
+</script>
+</html>
